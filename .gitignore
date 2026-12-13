@@ -1,0 +1,27 @@
+# Extracted CSV datasets (keep only .zip archives if tracked)
+*.csv
+
+# Python virtual environments & build/cache artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Logs, temporary files, and local data outputs
+*.log
+*.tmp
+*.bak
+data/
+output/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.zip
