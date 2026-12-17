@@ -1,18 +1,27 @@
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
+TRIP_SCHEMA = """
+    ride_id STRING, rideable_type STRING, started_at TIMESTAMP, ended_at TIMESTAMP,
+    start_station_name STRING, start_station_id STRING,
+    end_station_name STRING, end_station_id STRING,
+    start_lat DOUBLE, start_lng DOUBLE, end_lat DOUBLE, end_lng DOUBLE,
+    member_casual STRING
+"""
+
 def main() -> None:
     spark = (
         SparkSession.builder
         .appName("CitibikeDerivedFeatures")
+        .config("spark.sql.session.timeZone", "America/New_York")
         .getOrCreate()
     )
 
     df = (
         spark.read
         .option("header", "true")
-        .option("inferSchema", "true")
-        .csv("hdfs://localhost:9000/user/hadoop/trip-data-files/*.csv")
+        .schema(TRIP_SCHEMA)
+        .csv("trip-data-files/*.csv")
     )
 
     with_ts = (
@@ -59,10 +68,40 @@ def main() -> None:
                 F.col("distance_km") / (F.col("duration_min") / 60.0),
             ).otherwise(F.lit(0.0)),
         )
+        .withColumn("trip_date", F.to_date("started_ts"))
         .drop("started_ts", "ended_ts", "lat1", "lon1", "lat2", "lon2")
     )
 
-    enriched.write.mode("overwrite").option("header", "true").csv("hdfs://localhost:9000/user/hadoop/trip-data-enriched")
+    rules = {
+        "bad_timestamp": F.col("duration_min").isNull(),
+        "under_1_min": F.col("duration_min") < 1,
+        "over_24_h": F.col("duration_min") > 24 * 60,
+        "missing_station_id": F.col("start_station_id").isNull() | F.col("end_station_id").isNull(),
+        "missing_coordinates": (
+            F.col("start_lat").isNull() | F.col("start_lng").isNull()
+            | F.col("end_lat").isNull() | F.col("end_lng").isNull()
+        ),
+        "over_40_kmh": F.col("speed_kmh") > 40,
+    }
+    rules = {name: F.coalesce(rule, F.lit(False)) for name, rule in rules.items()}
+
+    invalid = F.lit(False)
+    for rule in rules.values():
+        invalid = invalid | rule
+
+    enriched.agg(
+        F.count(F.lit(1)).alias("raw_rows"),
+        *[F.count(F.when(rule, 1)).alias(name) for name, rule in rules.items()],
+        F.count(F.when(~invalid, 1)).alias("clean_rows"),
+    ).show(vertical=True)
+
+    (
+        enriched.filter(~invalid)
+        .repartition("trip_date")
+        .write.mode("overwrite")
+        .partitionBy("trip_date")
+        .parquet("trip-data-clean")
+    )
     spark.stop()
 
 
