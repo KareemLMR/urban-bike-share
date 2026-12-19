@@ -1,5 +1,6 @@
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
+import os
 
 TRIP_SCHEMA = """
     ride_id STRING, rideable_type STRING, started_at TIMESTAMP, ended_at TIMESTAMP,
@@ -8,6 +9,9 @@ TRIP_SCHEMA = """
     start_lat DOUBLE, start_lng DOUBLE, end_lat DOUBLE, end_lng DOUBLE,
     member_casual STRING
 """
+
+citibike_base = os.environ["CITIBIKE_INPUT_GLOB"].rstrip("/")
+input_files = f"{citibike_base}/*.csv"
 
 def main() -> None:
     spark = (
@@ -21,7 +25,7 @@ def main() -> None:
         spark.read
         .option("header", "true")
         .schema(TRIP_SCHEMA)
-        .csv("trip-data-files/*.csv")
+        .csv(input_files)
     )
 
     with_ts = (
