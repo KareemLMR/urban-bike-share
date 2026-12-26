@@ -106,6 +106,7 @@ def main() -> None:
         .partitionBy("trip_date")
         .parquet("trip-data-clean")
     )
+    os.environ["CITIBIKE_OUTPUT_GLOB"] = f"{citibike_base}/../trip-data-clean"
     spark.stop()
 
 
